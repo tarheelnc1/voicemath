@@ -1,0 +1,2816 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voice Notes & Math Solver v2.3</title>
+    
+    <!--
+    ============================================================================
+    VERSION HISTORY
+    ============================================================================
+    
+    v2.0 - Three-Mode Re-Architecture (2026-01-12)
+    - MAJOR: Complete app re-architecture with mode selection
+    - ADDED: Landing screen with three mode buttons
+    - ADDED: 📝 Voice Note Mode (pure notes, no math solving)
+    - ADDED: 🧮 Math Mode (everything auto-solves with live solution display)
+    - ADDED: 📷 Picture Mode (capture/upload photos)
+    - ADDED: "← Back to Home" button in each mode
+    - ADDED: Session continuity (resume when returning to mode)
+    - ADDED: Mode icons in session history
+    - REMOVED: "🧮 Solve" button from Voice Note mode
+    - CHANGED: Each mode has dedicated workspace
+    - CHANGED: Sessions remember their mode type
+    
+    v2.1 - Export Options & Smart Math Detection (2026-01-12)
+    - ADDED: Export section appears after ending session (Voice & Math modes)
+    - ADDED: Email export (mailto: link with formatted content)
+    - ADDED: PDF download with formatted layout
+    - ADDED: Text file download
+    - ADDED: Copy to clipboard functionality
+    - ADDED: Math detection in Math mode - only saves actual math problems
+    - ADDED: Filters out non-math speech automatically (Option A)
+    - CHANGED: Math mode ignores casual speech, only processes math
+    - CHANGED: Filenames always include "voice" prefix
+    
+    v2.2 - Unified Sessions & History (2026-01-12)
+    - MAJOR: ONE session across all modes (Voice, Math, Picture share session)
+    - ADDED: Auto-generated session names: "Session 2026-01-12 3:45 PM"
+    - ADDED: Session History displayed on Home screen AND in each mode
+    - ADDED: History shows mode icons used (📝🧮📷) and counts
+    - ADDED: Load and Delete buttons for past sessions
+    - ADDED: "Continue Session" button after ending (same mode only)
+    - ADDED: Sessions saved to localStorage with full mode data
+    - CHANGED: Switching modes keeps same session active
+    - CHANGED: Going back to Home without continuing ends session
+    - CHANGED: Session tracks which modes were used
+    
+    v2.3 - Recording Flow Redesign (2026-01-12) [CURRENT]
+    - MAJOR: Redesigned recording flow - Start/Stop cycle for individual notes
+    - CHANGED: "Start Session" → "▶ Start Recording"
+    - CHANGED: "Save Note Now" → "⏹ Stop Recording"
+    - CHANGED: Stop Recording OR 5 seconds silence → Finalizes ONE note
+    - CHANGED: Can immediately start new recording after stopping
+    - CHANGED: Pause keeps transcription active (doesn't finalize)
+    - CHANGED: Session = collection of all recordings across modes
+    - CHANGED: End Session saves entire session, clears for new one
+    - REMOVED: "Continue Session" button (Pause handles continuation)
+    - ADDED: Pictures included in email and PDF exports
+    - ADDED: Pictures displayed in PDF with timestamps
+    - FIXED: Pause no longer finalizes current recording
+    
+    ============================================================================
+    -->
+    
+    <link rel="manifest" href="voice-notes-manifest.json">
+    <meta name="theme-color" content="#1e293b">
+    <link rel="apple-touch-icon" href="voice-notes-icon-192.png">
+    
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:wght@400;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --bg-primary: #0f172a;
+            --bg-secondary: #1e293b;
+            --bg-tertiary: #334155;
+            --text-primary: #f1f5f9;
+            --text-secondary: #cbd5e1;
+            --text-muted: #94a3b8;
+            --accent-primary: #3b82f6;
+            --accent-secondary: #8b5cf6;
+            --accent-success: #10b981;
+            --accent-warning: #f59e0b;
+            --accent-photo: #ec4899;
+            --math-glow: #a78bfa;
+            --note-glow: #60a5fa;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'DM Sans', sans-serif;
+            background: linear-gradient(135deg, var(--bg-primary) 0%, #1a1f35 100%);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        .noise-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0.03;
+            pointer-events: none;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 400 400' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 2rem;
+            position: relative;
+            z-index: 1;
+        }
+
+        /* ===== HOME SCREEN ===== */
+        #homeScreen {
+            display: block;
+        }
+
+        .home-header {
+            text-align: center;
+            margin-bottom: 4rem;
+            animation: fadeInDown 0.8s ease;
+        }
+
+        .home-header h1 {
+            font-family: 'Crimson Pro', serif;
+            font-size: 4rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--accent-primary) 0%, var(--accent-secondary) 100%);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 1rem;
+            letter-spacing: -0.02em;
+        }
+
+        .home-subtitle {
+            color: var(--text-secondary);
+            font-size: 1.2rem;
+            font-weight: 400;
+        }
+
+        .microphone-hero {
+            text-align: center;
+            margin: 4rem 0;
+            animation: fadeIn 1s ease;
+        }
+
+        .microphone-icon {
+            font-size: 10rem;
+            animation: float 3s ease-in-out infinite;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-20px); }
+        }
+
+        .mode-selection {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 2rem;
+            margin-top: 3rem;
+            animation: fadeIn 1.2s ease;
+        }
+
+        .mode-card {
+            background: var(--bg-secondary);
+            border-radius: 24px;
+            padding: 3rem 2rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.4s ease;
+            border: 3px solid transparent;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .mode-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: linear-gradient(135deg, transparent 0%, rgba(255,255,255,0.05) 100%);
+            opacity: 0;
+            transition: opacity 0.4s ease;
+        }
+
+        .mode-card:hover::before {
+            opacity: 1;
+        }
+
+        .mode-card:hover {
+            transform: translateY(-10px);
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+        }
+
+        .mode-card.voice-note {
+            border-color: var(--accent-primary);
+        }
+
+        .mode-card.voice-note:hover {
+            box-shadow: 0 20px 60px rgba(59, 130, 246, 0.3);
+        }
+
+        .mode-card.math-note {
+            border-color: var(--accent-secondary);
+        }
+
+        .mode-card.math-note:hover {
+            box-shadow: 0 20px 60px rgba(139, 92, 246, 0.3);
+        }
+
+        .mode-card.picture-note {
+            border-color: var(--accent-photo);
+        }
+
+        .mode-card.picture-note:hover {
+            box-shadow: 0 20px 60px rgba(236, 72, 153, 0.3);
+        }
+
+        .mode-icon {
+            font-size: 5rem;
+            margin-bottom: 1.5rem;
+            display: block;
+        }
+
+        .mode-title {
+            font-family: 'Crimson Pro', serif;
+            font-size: 2rem;
+            font-weight: 600;
+            margin-bottom: 1rem;
+        }
+
+        .mode-description {
+            color: var(--text-secondary);
+            font-size: 1.1rem;
+            line-height: 1.6;
+        }
+
+        /* ===== MODE SCREENS ===== */
+        #voiceNoteScreen,
+        #mathNoteScreen,
+        #pictureNoteScreen {
+            display: none;
+        }
+
+        .back-button {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.75rem 1.5rem;
+            background: var(--bg-secondary);
+            color: var(--text-primary);
+            border: 2px solid var(--bg-tertiary);
+            border-radius: 12px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            margin-bottom: 2rem;
+        }
+
+        .back-button:hover {
+            background: var(--bg-tertiary);
+            transform: translateX(-5px);
+        }
+
+        .mode-header {
+            text-align: center;
+            margin-bottom: 2rem;
+        }
+
+        .mode-header h2 {
+            font-family: 'Crimson Pro', serif;
+            font-size: 3rem;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+        }
+
+        .mode-badge {
+            display: inline-block;
+            padding: 0.5rem 1.5rem;
+            border-radius: 50px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            margin-top: 0.5rem;
+        }
+
+        .mode-badge.voice {
+            background: rgba(59, 130, 246, 0.2);
+            color: var(--accent-primary);
+        }
+
+        .mode-badge.math {
+            background: rgba(139, 92, 246, 0.2);
+            color: var(--accent-secondary);
+        }
+
+        .mode-badge.picture {
+            background: rgba(236, 72, 153, 0.2);
+            color: var(--accent-photo);
+        }
+
+        /* Control Panel */
+        .control-panel {
+            background: var(--bg-secondary);
+            border-radius: 20px;
+            padding: 2rem;
+            margin-bottom: 2rem;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+        }
+
+        .session-name-input {
+            width: 100%;
+            max-width: 400px;
+            margin: 0 auto 1.5rem;
+            display: block;
+        }
+
+        .session-name-input input {
+            width: 100%;
+            padding: 0.875rem 1.25rem;
+            background: var(--bg-tertiary);
+            border: 2px solid transparent;
+            border-radius: 12px;
+            color: var(--text-primary);
+            font-size: 1rem;
+            font-family: 'DM Sans', sans-serif;
+            transition: all 0.3s ease;
+        }
+
+        .session-name-input input:focus {
+            outline: none;
+            border-color: var(--accent-primary);
+            background: var(--bg-primary);
+        }
+
+        .button-group {
+            display: flex;
+            gap: 1rem;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        button {
+            padding: 1rem 2rem;
+            font-size: 1rem;
+            font-weight: 600;
+            font-family: 'DM Sans', sans-serif;
+            border: none;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .btn-start {
+            background: linear-gradient(135deg, var(--accent-success) 0%, #059669 100%);
+            color: white;
+        }
+
+        .btn-start:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(16, 185, 129, 0.4);
+        }
+
+        .btn-pause {
+            background: linear-gradient(135deg, var(--accent-warning) 0%, #d97706 100%);
+            color: white;
+        }
+
+        .btn-pause:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(245, 158, 11, 0.4);
+        }
+
+        .btn-save-now {
+            background: linear-gradient(135deg, var(--accent-primary) 0%, #2563eb 100%);
+            color: white;
+        }
+
+        .btn-save-now:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(59, 130, 246, 0.4);
+        }
+
+        .btn-end {
+            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+            color: white;
+        }
+
+        .btn-end:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(239, 68, 68, 0.4);
+        }
+
+        .status-indicator {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin-top: 1.5rem;
+            padding: 0.75rem 1.5rem;
+            background: var(--bg-tertiary);
+            border-radius: 50px;
+            font-weight: 500;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--text-muted);
+        }
+
+        .status-dot.recording {
+            background: var(--accent-success);
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        .status-dot.paused {
+            background: var(--accent-warning);
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(1.2); }
+        }
+
+        /* Live Transcription */
+        .live-transcription {
+            margin-top: 1.5rem;
+            padding: 1.5rem;
+            background: var(--bg-primary);
+            border-radius: 12px;
+            border: 2px solid var(--accent-primary);
+            animation: fadeIn 0.3s ease;
+        }
+
+        .live-transcription-label {
+            font-size: 0.75rem;
+            color: var(--accent-primary);
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 0.75rem;
+        }
+
+        .live-transcription-text {
+            color: var(--text-primary);
+            font-size: 1.1rem;
+            line-height: 1.6;
+            min-height: 2rem;
+            font-style: italic;
+            opacity: 0.9;
+        }
+
+        /* Content Panels */
+        .content-area {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 2rem;
+        }
+
+        .content-area.dual {
+            grid-template-columns: 1fr 1fr;
+        }
+
+        .panel {
+            background: var(--bg-secondary);
+            border-radius: 20px;
+            padding: 2rem;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+            min-height: 500px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .panel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 1.5rem;
+            padding-bottom: 1rem;
+            border-bottom: 2px solid var(--bg-tertiary);
+        }
+
+        .panel-header-left {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .panel-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+        }
+
+        .notes-icon {
+            background: linear-gradient(135deg, var(--accent-primary) 0%, #2563eb 100%);
+        }
+
+        .math-icon {
+            background: linear-gradient(135deg, var(--accent-secondary) 0%, #7c3aed 100%);
+        }
+
+        .panel-title {
+            font-family: 'Crimson Pro', serif;
+            font-size: 1.75rem;
+            font-weight: 600;
+        }
+
+        .panel-content {
+            flex: 1;
+            overflow-y: auto;
+            padding-right: 0.5rem;
+        }
+
+        .panel-content::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .panel-content::-webkit-scrollbar-track {
+            background: var(--bg-tertiary);
+            border-radius: 10px;
+        }
+
+        .panel-content::-webkit-scrollbar-thumb {
+            background: var(--accent-primary);
+            border-radius: 10px;
+        }
+
+        /* Note Items */
+        .note-item {
+            margin-bottom: 1rem;
+            padding: 1rem;
+            background: var(--bg-tertiary);
+            border-radius: 12px;
+            border-left: 3px solid var(--note-glow);
+            animation: slideInLeft 0.4s ease;
+            position: relative;
+            padding-right: 3rem;
+        }
+
+        .note-timestamp {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            margin-bottom: 0.5rem;
+        }
+
+        .note-text {
+            color: var(--text-secondary);
+            line-height: 1.6;
+            cursor: text;
+            padding: 0.5rem;
+            border-radius: 6px;
+            transition: background 0.2s ease;
+        }
+
+        .note-text:hover {
+            background: rgba(255, 255, 255, 0.02);
+        }
+
+        .note-text:focus {
+            outline: none;
+            background: var(--bg-primary);
+            border: 1px solid var(--accent-primary);
+        }
+
+        .delete-item-btn {
+            position: absolute;
+            top: 0.75rem;
+            right: 0.75rem;
+            width: 28px;
+            height: 28px;
+            padding: 0;
+            background: rgba(239, 68, 68, 0.1);
+            color: #ef4444;
+            border: 1px solid transparent;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 1rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+            opacity: 0.6;
+        }
+
+        .delete-item-btn:hover {
+            opacity: 1;
+            background: #ef4444;
+            color: white;
+            transform: scale(1.1);
+        }
+
+        .clear-all-btn {
+            padding: 0.5rem 1rem;
+            font-size: 0.875rem;
+            background: var(--bg-tertiary);
+            color: var(--text-secondary);
+            border: 1px solid transparent;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-weight: 500;
+        }
+
+        .clear-all-btn:hover {
+            background: #ef4444;
+            color: white;
+            border-color: #ef4444;
+        }
+
+        /* Math Items */
+        .math-item {
+            margin-bottom: 1.5rem;
+            padding: 1.5rem;
+            padding-right: 3rem;
+            background: var(--bg-tertiary);
+            border-radius: 12px;
+            border-left: 3px solid var(--math-glow);
+            animation: slideInRight 0.4s ease;
+            position: relative;
+        }
+
+        .math-item.solving {
+            animation: mathPulse 1.5s ease-in-out;
+        }
+
+        @keyframes mathPulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(167, 139, 250, 0); }
+            50% { box-shadow: 0 0 20px 5px rgba(167, 139, 250, 0.6); }
+        }
+
+        .math-question {
+            color: var(--text-primary);
+            font-weight: 500;
+            margin-bottom: 0.75rem;
+            cursor: text;
+            padding: 0.5rem;
+            border-radius: 6px;
+            transition: background 0.2s ease;
+        }
+
+        .math-question:hover {
+            background: rgba(255, 255, 255, 0.02);
+        }
+
+        .math-question:focus {
+            outline: none;
+            background: var(--bg-primary);
+            border: 1px solid var(--accent-secondary);
+        }
+
+        .math-solution {
+            padding: 1rem;
+            background: var(--bg-primary);
+            border-radius: 8px;
+            border: 1px solid var(--accent-secondary);
+        }
+
+        .math-solution-label {
+            font-size: 0.75rem;
+            color: var(--accent-secondary);
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 0.5rem;
+        }
+
+        .math-solution-text {
+            color: var(--accent-secondary);
+            font-size: 1.25rem;
+            font-weight: 600;
+        }
+
+        /* Picture Mode */
+        .picture-upload {
+            margin-bottom: 2rem;
+        }
+
+        .upload-area {
+            border: 3px dashed var(--accent-photo);
+            border-radius: 20px;
+            padding: 3rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            background: rgba(236, 72, 153, 0.05);
+        }
+
+        .upload-area:hover {
+            background: rgba(236, 72, 153, 0.1);
+            border-color: var(--accent-photo);
+            transform: scale(1.02);
+        }
+
+        .upload-icon {
+            font-size: 4rem;
+            margin-bottom: 1rem;
+        }
+
+        .upload-text {
+            font-size: 1.2rem;
+            color: var(--text-secondary);
+        }
+
+        .picture-gallery {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+            gap: 1.5rem;
+        }
+
+        .picture-item {
+            position: relative;
+            border-radius: 16px;
+            overflow: hidden;
+            background: var(--bg-tertiary);
+            cursor: pointer;
+            transition: transform 0.3s ease;
+        }
+
+        .picture-item:hover {
+            transform: scale(1.05);
+        }
+
+        .picture-img {
+            width: 100%;
+            height: 250px;
+            object-fit: cover;
+        }
+
+        .picture-caption {
+            padding: 1rem;
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+        }
+
+        .empty-state {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            color: var(--text-muted);
+            text-align: center;
+            padding: 2rem;
+        }
+
+        .empty-state-icon {
+            font-size: 4rem;
+            margin-bottom: 1rem;
+            opacity: 0.3;
+        }
+
+        /* Delivery Section */
+        .delivery-section {
+            background: var(--bg-secondary);
+            border-radius: 20px;
+            padding: 2rem;
+            margin-top: 2rem;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+        }
+
+        .delivery-title {
+            font-family: 'Crimson Pro', serif;
+            font-size: 1.75rem;
+            font-weight: 600;
+            margin-bottom: 1.5rem;
+            text-align: center;
+        }
+
+        .delivery-options {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+        }
+
+        .delivery-btn {
+            padding: 1.25rem 1.5rem;
+            background: var(--bg-tertiary);
+            border: 2px solid transparent;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            font-size: 1rem;
+            transition: all 0.3s ease;
+            justify-content: center;
+        }
+
+        .delivery-btn:hover:not(:disabled) {
+            border-color: var(--accent-primary);
+            background: var(--bg-primary);
+            transform: translateY(-2px);
+        }
+
+        .delivery-icon {
+            font-size: 1.5rem;
+        }
+
+        /* Session History */
+        .history-section {
+            background: var(--bg-secondary);
+            border-radius: 20px;
+            padding: 2rem;
+            margin-top: 2rem;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+        }
+
+        .history-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+        }
+
+        .history-title {
+            font-family: 'Crimson Pro', serif;
+            font-size: 1.75rem;
+            font-weight: 600;
+        }
+
+        .session-card {
+            background: var(--bg-tertiary);
+            border-radius: 16px;
+            padding: 1.5rem;
+            margin-bottom: 1rem;
+            border-left: 4px solid var(--accent-primary);
+            transition: all 0.3s ease;
+        }
+
+        .session-card:hover {
+            background: var(--bg-primary);
+            transform: translateX(5px);
+        }
+
+        .session-card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 1rem;
+        }
+
+        .session-card-title {
+            font-weight: 600;
+            color: var(--text-primary);
+            font-size: 1.1rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .session-card-date {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+        }
+
+        .session-card-modes {
+            display: flex;
+            gap: 0.5rem;
+            font-size: 1.2rem;
+            margin-bottom: 1rem;
+        }
+
+        .session-card-stats {
+            display: flex;
+            gap: 1.5rem;
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            margin-bottom: 1rem;
+        }
+
+        .session-card-actions {
+            display: flex;
+            gap: 0.75rem;
+        }
+
+        .session-action-btn {
+            padding: 0.6rem 1.25rem;
+            font-size: 0.9rem;
+            background: var(--bg-primary);
+            color: var(--text-secondary);
+            border: 1px solid var(--bg-tertiary);
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            font-weight: 500;
+        }
+
+        .session-action-btn:hover {
+            background: var(--accent-primary);
+            color: white;
+            border-color: var(--accent-primary);
+        }
+
+        .session-action-btn.delete {
+            background: rgba(239, 68, 68, 0.1);
+            color: #ef4444;
+            border-color: #ef4444;
+        }
+
+        .session-action-btn.delete:hover {
+            background: #ef4444;
+            color: white;
+        }
+
+        .empty-history {
+            text-align: center;
+            padding: 3rem;
+            color: var(--text-muted);
+        }
+
+        .btn-continue {
+            margin-top: 1rem;
+            padding: 0.75rem 1.5rem;
+            background: linear-gradient(135deg, var(--accent-secondary) 0%, #7c3aed 100%);
+            color: white;
+            border: none;
+            border-radius: 12px;
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .btn-continue:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(139, 92, 246, 0.4);
+        }
+
+        /* Animations */
+        @keyframes fadeInDown {
+            from {
+                opacity: 0;
+                transform: translateY(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        @keyframes slideInLeft {
+            from {
+                opacity: 0;
+                transform: translateX(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        @keyframes slideInRight {
+            from {
+                opacity: 0;
+                transform: translateX(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        /* Toast */
+        .toast {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            background: var(--bg-secondary);
+            padding: 1rem 1.5rem;
+            border-radius: 12px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+            border-left: 4px solid var(--accent-success);
+            z-index: 1000;
+            animation: slideInRight 0.4s ease;
+            max-width: 300px;
+        }
+
+        .toast.error {
+            border-left-color: #ef4444;
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .home-header h1 {
+                font-size: 2.5rem;
+            }
+
+            .microphone-icon {
+                font-size: 6rem;
+            }
+
+            .mode-selection {
+                grid-template-columns: 1fr;
+            }
+
+            .content-area.dual {
+                grid-template-columns: 1fr;
+            }
+
+            .button-group {
+                flex-direction: column;
+            }
+
+            button {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="noise-overlay"></div>
+    
+    <!-- HOME SCREEN -->
+    <div id="homeScreen">
+        <div class="container">
+            <div class="home-header">
+                <h1>Voice Notes & Math Solver</h1>
+                <p class="home-subtitle">Choose your mode to get started</p>
+            </div>
+
+            <div class="microphone-hero">
+                <div class="microphone-icon">🎤</div>
+            </div>
+
+            <div class="mode-selection">
+                <div class="mode-card voice-note" onclick="switchMode('voiceNote')">
+                    <span class="mode-icon">📝</span>
+                    <h3 class="mode-title">Voice Note</h3>
+                    <p class="mode-description">Record voice notes with live transcription. Perfect for meetings, ideas, and quick thoughts.</p>
+                </div>
+
+                <div class="mode-card math-note" onclick="switchMode('mathNote')">
+                    <span class="mode-icon">🧮</span>
+                    <h3 class="mode-title">Math Note</h3>
+                    <p class="mode-description">Speak math problems and get instant solutions. See both problem and answer side-by-side.</p>
+                </div>
+
+                <div class="mode-card picture-note" onclick="switchMode('pictureNote')">
+                    <span class="mode-icon">📷</span>
+                    <h3 class="mode-title">Picture Note</h3>
+                    <p class="mode-description">Capture or upload photos. Build a visual gallery of your ideas and moments.</p>
+                </div>
+            </div>
+
+            <div class="history-section">
+                <div class="history-header">
+                    <h3 class="history-title">📋 Session History</h3>
+                    <button class="clear-all-btn" onclick="clearAllHistory()">Clear History</button>
+                </div>
+                <div id="homeHistoryList"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- VOICE NOTE SCREEN -->
+    <div id="voiceNoteScreen">
+        <div class="container">
+            <button class="back-button" onclick="backToHome()">← Back to Home</button>
+
+            <div class="mode-header">
+                <h2>📝 Voice Note Mode</h2>
+                <span class="mode-badge voice">Pure voice notes - no math solving</span>
+            </div>
+
+            <div class="control-panel">
+                <div class="session-name-input">
+                    <input type="text" id="voiceSessionName" placeholder="Session name (optional)">
+                </div>
+                
+                <div class="button-group">
+                    <button id="voiceStartBtn" class="btn-start">▶ Start Recording</button>
+                    <button id="voicePauseBtn" class="btn-pause" disabled>⏸ Pause</button>
+                    <button id="voiceStopBtn" class="btn-save-now" style="display: none;">⏹ Stop Recording</button>
+                    <button id="voiceEndBtn" class="btn-end" disabled>⏹ End Session</button>
+                </div>
+
+                <div style="text-align: center;">
+                    <div class="status-indicator">
+                        <span class="status-dot" id="voiceStatusDot"></span>
+                        <span id="voiceStatusText">Ready to start</span>
+                    </div>
+                </div>
+
+                <div class="live-transcription" id="voiceLiveTranscription" style="display: none;">
+                    <div class="live-transcription-label">Speaking...</div>
+                    <div class="live-transcription-text" id="voiceLiveText"></div>
+                </div>
+            </div>
+
+            <div class="content-area">
+                <div class="panel">
+                    <div class="panel-header">
+                        <div class="panel-header-left">
+                            <div class="panel-icon notes-icon">📝</div>
+                            <h3 class="panel-title">Voice Notes</h3>
+                        </div>
+                        <button class="clear-all-btn" onclick="clearAllVoiceNotes()">Clear All</button>
+                    </div>
+                    <div class="panel-content" id="voiceNotesPanel">
+                        <div class="empty-state">
+                            <div class="empty-state-icon">💭</div>
+                            <p>Your voice notes will appear here as you speak</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="delivery-section" id="voiceDeliverySection" style="display: none;">
+                <h3 class="delivery-title">Share Your Notes</h3>
+                <div class="delivery-options">
+                    <button class="delivery-btn" onclick="emailVoiceNotes()">
+                        <span class="delivery-icon">📧</span>
+                        <span>Email</span>
+                    </button>
+                    <button class="delivery-btn" onclick="downloadVoicePDF()">
+                        <span class="delivery-icon">📄</span>
+                        <span>Download PDF</span>
+                    </button>
+                    <button class="delivery-btn" onclick="downloadVoiceText()">
+                        <span class="delivery-icon">📝</span>
+                        <span>Download Text</span>
+                    </button>
+                    <button class="delivery-btn" onclick="copyVoiceToClipboard()">
+                        <span class="delivery-icon">📋</span>
+                        <span>Copy to Clipboard</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="history-section">
+                <div class="history-header">
+                    <h3 class="history-title">📋 Session History</h3>
+                    <button class="clear-all-btn" onclick="clearAllHistory()">Clear History</button>
+                </div>
+                <div id="voiceHistoryList"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MATH NOTE SCREEN -->
+    <div id="mathNoteScreen">
+        <div class="container">
+            <button class="back-button" onclick="backToHome()">← Back to Home</button>
+
+            <div class="mode-header">
+                <h2>🧮 Math Note Mode</h2>
+                <span class="mode-badge math">Everything you speak auto-solves as math</span>
+            </div>
+
+            <div class="control-panel">
+                <div class="session-name-input">
+                    <input type="text" id="mathSessionName" placeholder="Session name (optional)">
+                </div>
+                
+                <div class="button-group">
+                    <button id="mathStartBtn" class="btn-start">▶ Start Recording</button>
+                    <button id="mathPauseBtn" class="btn-pause" disabled>⏸ Pause</button>
+                    <button id="mathStopBtn" class="btn-save-now" style="display: none;">⏹ Stop Recording</button>
+                    <button id="mathEndBtn" class="btn-end" disabled>⏹ End Session</button>
+                </div>
+
+                <div style="text-align: center;">
+                    <div class="status-indicator">
+                        <span class="status-dot" id="mathStatusDot"></span>
+                        <span id="mathStatusText">Ready to start</span>
+                    </div>
+                </div>
+
+                <div class="live-transcription" id="mathLiveTranscription" style="display: none;">
+                    <div class="live-transcription-label">Speaking...</div>
+                    <div class="live-transcription-text" id="mathLiveText"></div>
+                </div>
+            </div>
+
+            <div class="content-area dual">
+                <div class="panel">
+                    <div class="panel-header">
+                        <div class="panel-header-left">
+                            <div class="panel-icon math-icon">❓</div>
+                            <h3 class="panel-title">Problems</h3>
+                        </div>
+                        <button class="clear-all-btn" onclick="clearAllMathProblems()">Clear All</button>
+                    </div>
+                    <div class="panel-content" id="mathProblemsPanel">
+                        <div class="empty-state">
+                            <div class="empty-state-icon">🧮</div>
+                            <p>Speak math problems and they'll appear here</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-header">
+                        <div class="panel-header-left">
+                            <div class="panel-icon math-icon">✓</div>
+                            <h3 class="panel-title">Solutions</h3>
+                        </div>
+                    </div>
+                    <div class="panel-content" id="mathSolutionsPanel">
+                        <div class="empty-state">
+                            <div class="empty-state-icon">∑</div>
+                            <p>Solutions will appear here instantly</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="delivery-section" id="mathDeliverySection" style="display: none;">
+                <h3 class="delivery-title">Share Your Math Session</h3>
+                <div class="delivery-options">
+                    <button class="delivery-btn" onclick="emailMathNotes()">
+                        <span class="delivery-icon">📧</span>
+                        <span>Email</span>
+                    </button>
+                    <button class="delivery-btn" onclick="downloadMathPDF()">
+                        <span class="delivery-icon">📄</span>
+                        <span>Download PDF</span>
+                    </button>
+                    <button class="delivery-btn" onclick="downloadMathText()">
+                        <span class="delivery-icon">📝</span>
+                        <span>Download Text</span>
+                    </button>
+                    <button class="delivery-btn" onclick="copyMathToClipboard()">
+                        <span class="delivery-icon">📋</span>
+                        <span>Copy to Clipboard</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="history-section">
+                <div class="history-header">
+                    <h3 class="history-title">📋 Session History</h3>
+                    <button class="clear-all-btn" onclick="clearAllHistory()">Clear History</button>
+                </div>
+                <div id="mathHistoryList"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- PICTURE NOTE SCREEN -->
+    <div id="pictureNoteScreen">
+        <div class="container">
+            <button class="back-button" onclick="backToHome()">← Back to Home</button>
+
+            <div class="mode-header">
+                <h2>📷 Picture Note Mode</h2>
+                <span class="mode-badge picture">Capture or upload photos</span>
+            </div>
+
+            <div class="picture-upload">
+                <div class="upload-area" onclick="document.getElementById('pictureInput').click()">
+                    <div class="upload-icon">📷</div>
+                    <p class="upload-text">Click to take photo or upload image</p>
+                    <input type="file" id="pictureInput" accept="image/*" capture="environment" style="display: none;" onchange="handlePictureUpload(event)">
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    <div class="panel-header-left">
+                        <div class="panel-icon" style="background: linear-gradient(135deg, var(--accent-photo) 0%, #db2777 100%);">📷</div>
+                        <h3 class="panel-title">Photo Gallery</h3>
+                    </div>
+                    <button class="clear-all-btn" onclick="clearAllPictures()">Clear All</button>
+                </div>
+                <div class="panel-content">
+                    <div class="picture-gallery" id="pictureGallery">
+                        <div class="empty-state">
+                            <div class="empty-state-icon">🖼️</div>
+                            <p>Your photos will appear here</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="history-section">
+                <div class="history-header">
+                    <h3 class="history-title">📋 Session History</h3>
+                    <button class="clear-all-btn" onclick="clearAllHistory()">Clear History</button>
+                </div>
+                <div id="pictureHistoryList"></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.11.0/math.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    
+    <script>
+        // App State - Unified Session
+        let currentMode = 'home';
+        let activeSession = null; // Current unified session
+        
+        // Unified session structure
+        function createNewSession() {
+            const now = new Date();
+            const dateStr = now.toLocaleDateString('en-US', { year: 'numeric', month: '2-digit', day: '2-digit' });
+            const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+            
+            return {
+                id: Date.now(),
+                sessionName: `Session ${dateStr} ${timeStr}`,
+                startTime: now,
+                endTime: null,
+                modesUsed: [], // Track which modes: 'voice', 'math', 'picture'
+                voiceNotes: [],
+                mathProblems: [],
+                pictures: [],
+                isActive: false,
+                isRecording: false,
+                isPaused: false,
+                currentMode: null
+            };
+        }
+
+        let recognition = null;
+        let silenceTimer = null;
+        let currentTranscript = '';
+        let interimTranscript = '';
+        let savedTranscript = ''; // Preserves transcript across pause/resume
+        let lastResultIndex = 0; // Track which results we've already processed
+        const SILENCE_TIMEOUT = 5000;
+
+        // Mode Switching
+        function switchMode(mode) {
+            // Create new session if none exists
+            if (!activeSession) {
+                activeSession = createNewSession();
+            }
+            
+            // Track mode usage
+            if (!activeSession.modesUsed.includes(mode)) {
+                activeSession.modesUsed.push(mode);
+            }
+            
+            // Hide all screens
+            document.getElementById('homeScreen').style.display = 'none';
+            document.getElementById('voiceNoteScreen').style.display = 'none';
+            document.getElementById('mathNoteScreen').style.display = 'none';
+            document.getElementById('pictureNoteScreen').style.display = 'none';
+
+            // Show selected mode
+            if (mode === 'voiceNote') {
+                document.getElementById('voiceNoteScreen').style.display = 'block';
+                currentMode = 'voiceNote';
+                activeSession.currentMode = 'voiceNote';
+                updateVoiceSessionName();
+                renderVoiceNotes();
+                renderHistory('voiceHistoryList');
+            } else if (mode === 'mathNote') {
+                document.getElementById('mathNoteScreen').style.display = 'block';
+                currentMode = 'mathNote';
+                activeSession.currentMode = 'mathNote';
+                updateMathSessionName();
+                renderMathProblems();
+                renderHistory('mathHistoryList');
+            } else if (mode === 'pictureNote') {
+                document.getElementById('pictureNoteScreen').style.display = 'block';
+                currentMode = 'pictureNote';
+                activeSession.currentMode = 'pictureNote';
+                renderPictures();
+                renderHistory('pictureHistoryList');
+            }
+        }
+
+        function updateVoiceSessionName() {
+            document.getElementById('voiceSessionName').value = activeSession.sessionName;
+            document.getElementById('voiceSessionName').disabled = true; // Lock session name
+        }
+
+        function updateMathSessionName() {
+            document.getElementById('mathSessionName').value = activeSession.sessionName;
+            document.getElementById('mathSessionName').disabled = true; // Lock session name
+        }
+
+        function backToHome() {
+            // Stop any recording
+            if (recognition && activeSession && activeSession.isRecording) {
+                if (currentMode === 'voiceNote') {
+                    endVoiceSession(true); // true = silent end
+                } else if (currentMode === 'mathNote') {
+                    endMathSession(true); // true = silent end
+                }
+            }
+
+            // Show home screen
+            document.getElementById('homeScreen').style.display = 'block';
+            document.getElementById('voiceNoteScreen').style.display = 'none';
+            document.getElementById('mathNoteScreen').style.display = 'none';
+            document.getElementById('pictureNoteScreen').style.display = 'none';
+            currentMode = 'home';
+            
+            // Render history on home
+            renderHistory('homeHistoryList');
+        }
+
+        // Initialize Speech Recognition
+        function initSpeechRecognition() {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            
+            if (!SpeechRecognition) {
+                showToast('Speech recognition not supported in this browser', true);
+                return false;
+            }
+
+            recognition = new SpeechRecognition();
+            recognition.continuous = true;
+            recognition.interimResults = true;
+            recognition.lang = 'en-US';
+
+            recognition.onresult = (event) => {
+                if (silenceTimer) {
+                    clearTimeout(silenceTimer);
+                }
+
+                // Don't reset currentTranscript - we want to keep it!
+                // Only reset interimTranscript
+                interimTranscript = '';
+                
+                // Process only NEW results (starting from lastResultIndex)
+                for (let i = lastResultIndex; i < event.results.length; i++) {
+                    const transcript = event.results[i][0].transcript;
+                    
+                    if (event.results[i].isFinal) {
+                        currentTranscript += transcript + ' ';
+                        lastResultIndex = i + 1; // Mark this result as processed
+                    } else {
+                        interimTranscript += transcript;
+                    }
+                }
+
+                let fullTranscript = currentTranscript + interimTranscript;
+                let correctionApplied = false;
+                
+                // Real-time correction detection
+                if (fullTranscript.match(/(scratch that|cancel that|delete that|never mind)/i)) {
+                    const match = fullTranscript.match(/(scratch that|cancel that|delete that|never mind)\s*(.*)/i);
+                    if (match && match[2]) {
+                        fullTranscript = match[2].trim();
+                        currentTranscript = fullTranscript + ' ';
+                        interimTranscript = '';
+                        correctionApplied = true;
+                    } else {
+                        fullTranscript = '';
+                        currentTranscript = '';
+                        interimTranscript = '';
+                        hideLiveTranscription();
+                        return;
+                    }
+                }
+                
+                const meantMatch = fullTranscript.match(/(.+?)\s+(i meant|correction|i mean)\s+(.+)/i);
+                if (meantMatch && meantMatch[3]) {
+                    fullTranscript = meantMatch[3].trim();
+                    currentTranscript = fullTranscript + ' ';
+                    interimTranscript = '';
+                    correctionApplied = true;
+                }
+                
+                const addMatch = fullTranscript.match(/(.+?)\s+(add|also|plus)\s+(.+)/i);
+                if (addMatch && addMatch[3] && !correctionApplied) {
+                    fullTranscript = addMatch[1].trim() + ' ' + addMatch[3].trim();
+                    currentTranscript = fullTranscript + ' ';
+                    interimTranscript = '';
+                    correctionApplied = true;
+                }
+
+                // Show live transcription
+                if (fullTranscript.trim()) {
+                    showLiveTranscription(fullTranscript, correctionApplied);
+                    showSaveNowButton();
+                }
+
+                // Set timer to finalize
+                silenceTimer = setTimeout(() => {
+                    // Don't finalize if paused
+                    if (activeSession && activeSession.isPaused) {
+                        return;
+                    }
+                    
+                    if (currentTranscript.trim() || fullTranscript.trim()) {
+                        const finalText = (currentTranscript.trim() || fullTranscript.trim());
+                        processFinalTranscript(finalText);
+                        currentTranscript = '';
+                        interimTranscript = '';
+                        savedTranscript = ''; // Clear saved transcript after finalizing
+                        lastResultIndex = 0; // Reset result tracking
+                        hideLiveTranscription();
+                        hideSaveNowButton();
+                    }
+                }, SILENCE_TIMEOUT);
+            };
+
+            recognition.onerror = (event) => {
+                console.error('Speech recognition error:', event.error);
+                if (event.error === 'no-speech') {
+                    if (activeSession && activeSession.isRecording && !activeSession.isPaused) {
+                        recognition.start();
+                    }
+                }
+            };
+
+            recognition.onend = () => {
+                if (activeSession && activeSession.isRecording && !activeSession.isPaused) {
+                    recognition.start();
+                }
+            };
+
+            return true;
+        }
+
+        function showLiveTranscription(text, corrected) {
+            if (currentMode === 'voiceNote') {
+                document.getElementById('voiceLiveTranscription').style.display = 'block';
+                const textEl = document.getElementById('voiceLiveText');
+                if (corrected) {
+                    textEl.innerHTML = `<span style="color: #10b981; font-weight: 600;">✓ Corrected:</span> ${text}`;
+                } else {
+                    textEl.textContent = text;
+                }
+            } else if (currentMode === 'mathNote') {
+                document.getElementById('mathLiveTranscription').style.display = 'block';
+                const textEl = document.getElementById('mathLiveText');
+                if (corrected) {
+                    textEl.innerHTML = `<span style="color: #10b981; font-weight: 600;">✓ Corrected:</span> ${text}`;
+                } else {
+                    textEl.textContent = text;
+                }
+            }
+        }
+
+        function hideLiveTranscription() {
+            if (currentMode === 'voiceNote') {
+                document.getElementById('voiceLiveTranscription').style.display = 'none';
+                document.getElementById('voiceLiveText').textContent = '';
+            } else if (currentMode === 'mathNote') {
+                document.getElementById('mathLiveTranscription').style.display = 'none';
+                document.getElementById('mathLiveText').textContent = '';
+            }
+        }
+
+        function showSaveNowButton() {
+            if (currentMode === 'voiceNote') {
+                document.getElementById('voiceStopBtn').style.display = 'inline-block';
+            } else if (currentMode === 'mathNote') {
+                document.getElementById('mathStopBtn').style.display = 'inline-block';
+            }
+        }
+
+        function hideSaveNowButton() {
+            if (currentMode === 'voiceNote') {
+                document.getElementById('voiceStopBtn').style.display = 'none';
+            } else if (currentMode === 'mathNote') {
+                document.getElementById('mathStopBtn').style.display = 'none';
+            }
+        }
+
+        // Detect if text is a math problem
+        function isMathProblem(text) {
+            const lowerText = text.toLowerCase();
+            
+            // Math keywords
+            const mathKeywords = [
+                'what is', 'what\'s', 'calculate', 'compute', 'solve',
+                'equals', 'equal to', 'find', 'determine'
+            ];
+            
+            // Math-specific words
+            const mathWords = [
+                'plus', 'minus', 'times', 'divided',
+                'percent', 'percentage', 'square root', 'sqrt',
+                'squared', 'cubed', 'power', 'multiply', 'add', 'subtract'
+            ];
+            
+            // Check for math keywords
+            const hasKeyword = mathKeywords.some(keyword => lowerText.includes(keyword));
+            
+            // Check for math-specific words
+            const hasMathWord = mathWords.some(word => lowerText.includes(word));
+            
+            // Check for numbers
+            const hasNumbers = /\d+/.test(text);
+            
+            // Check for operators
+            const hasOperators = /[+\-×÷*\/]/.test(text);
+            
+            // Consider it math if:
+            // 1. Has math keywords + numbers, OR
+            // 2. Has numbers + operators, OR
+            // 3. Has math-specific words + numbers
+            return (hasKeyword && hasNumbers) || 
+                   (hasNumbers && hasOperators) || 
+                   (hasMathWord && hasNumbers);
+        }
+
+        function processFinalTranscript(transcript) {
+            const cleaned = transcript.trim();
+            if (!cleaned) return;
+
+            if (currentMode === 'voiceNote') {
+                addVoiceNote(cleaned);
+                
+                // After auto-finalizing, re-enable Start Recording for next note
+                if (activeSession) {
+                    activeSession.isRecording = false;
+                    document.getElementById('voiceStartBtn').disabled = false;
+                    document.getElementById('voiceStatusDot').classList.remove('recording');
+                    document.getElementById('voiceStatusText').textContent = 'Ready for next recording';
+                }
+            } else if (currentMode === 'mathNote') {
+                // Only process if it's actually a math problem
+                if (isMathProblem(cleaned)) {
+                    addMathProblem(cleaned);
+                }
+                
+                // After auto-finalizing, re-enable Start Recording for next problem
+                if (activeSession) {
+                    activeSession.isRecording = false;
+                    document.getElementById('mathStartBtn').disabled = false;
+                    document.getElementById('mathStatusDot').classList.remove('recording');
+                    document.getElementById('mathStatusText').textContent = 'Ready for next recording';
+                }
+                // Silently ignore non-math text (Option A)
+            }
+        }
+
+        // Voice Note Mode Functions
+        function addVoiceNote(text) {
+            if (!activeSession) return;
+            
+            const note = {
+                text,
+                timestamp: new Date().toLocaleTimeString(),
+                id: Date.now()
+            };
+            activeSession.voiceNotes.push(note);
+            renderVoiceNotes();
+        }
+
+        function renderVoiceNotes() {
+            const panel = document.getElementById('voiceNotesPanel');
+            if (!activeSession || activeSession.voiceNotes.length === 0) {
+                panel.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">💭</div>
+                        <p>Your voice notes will appear here as you speak</p>
+                    </div>
+                `;
+                return;
+            }
+
+            panel.innerHTML = activeSession.voiceNotes.map(note => `
+                <div class="note-item">
+                    <button class="delete-item-btn" onclick="deleteVoiceNote(${note.id})" title="Delete note">×</button>
+                    <div class="note-timestamp">${note.timestamp}</div>
+                    <div class="note-text" contenteditable="true" data-note-id="${note.id}" onblur="saveVoiceNoteEdit(${note.id}, this)">${note.text}</div>
+                </div>
+            `).join('');
+            panel.scrollTop = panel.scrollHeight;
+        }
+
+        window.deleteVoiceNote = function(id) {
+            if (!activeSession) return;
+            activeSession.voiceNotes = activeSession.voiceNotes.filter(n => n.id !== id);
+            renderVoiceNotes();
+            showToast('Note deleted');
+        }
+
+        window.saveVoiceNoteEdit = function(id, element) {
+            if (!activeSession) return;
+            const newText = element.textContent.trim();
+            if (!newText) {
+                deleteVoiceNote(id);
+                return;
+            }
+            
+            const noteIndex = activeSession.voiceNotes.findIndex(n => n.id === id);
+            if (noteIndex !== -1) {
+                activeSession.voiceNotes[noteIndex].text = newText;
+                showToast('Note updated');
+            }
+        }
+
+        function clearAllVoiceNotes() {
+            if (!activeSession || activeSession.voiceNotes.length === 0) return;
+            if (confirm('Are you sure you want to delete all voice notes?')) {
+                activeSession.voiceNotes = [];
+                renderVoiceNotes();
+                showToast('All notes cleared');
+            }
+        }
+
+        // Math Note Mode Functions
+        async function addMathProblem(text) {
+            if (!activeSession) return;
+            
+            const problem = {
+                question: text,
+                solution: 'Solving...',
+                timestamp: new Date().toLocaleTimeString(),
+                id: Date.now(),
+                solving: true
+            };
+
+            activeSession.mathProblems.push(problem);
+            renderMathProblems();
+
+            // Solve the math problem
+            const solution = await solveMathProblem(text);
+            
+            const problemIndex = activeSession.mathProblems.findIndex(p => p.id === problem.id);
+            if (problemIndex !== -1) {
+                activeSession.mathProblems[problemIndex].solution = solution;
+                activeSession.mathProblems[problemIndex].solving = false;
+                renderMathProblems();
+            }
+        }
+
+        async function solveMathProblem(question) {
+            try {
+                let expression = question.toLowerCase();
+                
+                // First, remove all common non-math words and phrases
+                const wordsToRemove = [
+                    'let\'s', 'lets', 'let us',
+                    'i would like to', 'i want to', 'i need to',
+                    'can you', 'could you', 'please',
+                    'tell me', 'show me', 'give me',
+                    'the answer is', 'this answer is',
+                    'know', 'see', 'find out',
+                    'try this', 'trying', 'problem',
+                    'ignore everything', 'but', 'else',
+                    'what i\'m saying', 'saying'
+                ];
+                
+                wordsToRemove.forEach(phrase => {
+                    const regex = new RegExp(phrase, 'gi');
+                    expression = expression.replace(regex, ' ');
+                });
+                
+                // Remove currency symbols and formatting
+                expression = expression
+                    .replace(/\$/g, '')
+                    .replace(/£/g, '')
+                    .replace(/€/g, '')
+                    .replace(/,/g, '')  // Remove commas from numbers like 1,412
+                    .replace(/what('s| is)/gi, '')
+                    .replace(/calculate/gi, '')
+                    .replace(/solve/gi, '')
+                    .replace(/compute/gi, '')
+                    .replace(/equals/gi, '')
+                    .replace(/equal to/gi, '')
+                    .replace(/plus/gi, '+')
+                    .replace(/add/gi, '+')
+                    .replace(/minus/gi, '-')
+                    .replace(/subtract/gi, '-')
+                    .replace(/times/gi, '*')
+                    .replace(/multiply(?: by)?/gi, '*')
+                    .replace(/divided by/gi, '/')
+                    .replace(/divide by/gi, '/')
+                    .replace(/percent of/gi, '* 0.01 *')
+                    .replace(/% of/gi, '* 0.01 *')
+                    .replace(/percent/gi, '* 0.01')
+                    .replace(/%/gi, '* 0.01')
+                    .replace(/squared/gi, '^2')
+                    .replace(/cubed/gi, '^3')
+                    .replace(/square root of/gi, 'sqrt(')
+                    .replace(/sqrt of/gi, 'sqrt(')
+                    .replace(/power of/gi, '^')
+                    .replace(/to the power of/gi, '^')
+                    .trim();
+                
+                // Clean up extra spaces and replace multiple spaces with single space
+                expression = expression.replace(/\s+/g, ' ').trim();
+                
+                // Remove any remaining letters that aren't part of math functions
+                // Keep only: numbers, operators, spaces, parentheses, and valid math function names (sqrt, sin, cos, etc)
+                expression = expression.replace(/\b[a-z]+\b(?!sqrt|sin|cos|tan|log|ln|abs|ceil|floor|round|max|min|exp)/gi, ' ');
+                expression = expression.replace(/\s+/g, ' ').trim();
+                
+                // If we added sqrt( but no closing paren, add it
+                if (expression.includes('sqrt(') && !expression.includes(')')) {
+                    expression = expression.replace(/sqrt\((\d+(?:\.\d+)?)/, 'sqrt($1)');
+                }
+                
+                // Final cleanup - remove any stray non-math characters
+                expression = expression.replace(/[^0-9+\-*/.()^\s]/g, '').trim();
+                
+                console.log('Cleaned expression:', expression); // For debugging
+                
+                // Try to evaluate the expression
+                const result = math.evaluate(expression);
+                
+                if (typeof result === 'number') {
+                    const formattedResult = Math.round(result * 10000) / 10000;
+                    return `${formattedResult}`;
+                } else {
+                    return result.toString();
+                }
+                
+            } catch (error) {
+                console.error('Error solving math:', error);
+                return 'Unable to solve. Please try rephrasing as: "what is 10 plus 20"';
+            }
+        }
+
+        function renderMathProblems() {
+            const problemsPanel = document.getElementById('mathProblemsPanel');
+            const solutionsPanel = document.getElementById('mathSolutionsPanel');
+            
+            if (!activeSession || activeSession.mathProblems.length === 0) {
+                problemsPanel.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">🧮</div>
+                        <p>Speak math problems and they'll appear here</p>
+                    </div>
+                `;
+                solutionsPanel.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">∑</div>
+                        <p>Solutions will appear here instantly</p>
+                    </div>
+                `;
+                return;
+            }
+
+            problemsPanel.innerHTML = activeSession.mathProblems.map(p => `
+                <div class="note-item">
+                    <button class="delete-item-btn" onclick="deleteMathProblem(${p.id})" title="Delete">×</button>
+                    <div class="note-timestamp">${p.timestamp}</div>
+                    <div class="note-text">${p.question}</div>
+                </div>
+            `).join('');
+
+            solutionsPanel.innerHTML = activeSession.mathProblems.map(p => `
+                <div class="math-item ${p.solving ? 'solving' : ''}">
+                    <div class="note-timestamp">${p.timestamp}</div>
+                    <div class="math-solution">
+                        <div class="math-solution-label">${p.solving ? 'Solving...' : 'Solution'}</div>
+                        <div class="math-solution-text">${p.solution}</div>
+                    </div>
+                </div>
+            `).join('');
+
+            problemsPanel.scrollTop = problemsPanel.scrollHeight;
+            solutionsPanel.scrollTop = solutionsPanel.scrollHeight;
+        }
+
+        window.deleteMathProblem = function(id) {
+            if (!activeSession) return;
+            activeSession.mathProblems = activeSession.mathProblems.filter(p => p.id !== id);
+            renderMathProblems();
+            showToast('Math problem deleted');
+        }
+
+        function clearAllMathProblems() {
+            if (!activeSession || activeSession.mathProblems.length === 0) return;
+            if (confirm('Are you sure you want to delete all math problems?')) {
+                activeSession.mathProblems = [];
+                renderMathProblems();
+                showToast('All math problems cleared');
+            }
+        }
+
+        // Picture Note Mode Functions
+        function handlePictureUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            // Create session if it doesn't exist
+            if (!activeSession) {
+                activeSession = createNewSession();
+            }
+
+            // Track picture mode usage
+            if (!activeSession.modesUsed.includes('pictureNote')) {
+                activeSession.modesUsed.push('pictureNote');
+            }
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const picture = {
+                    data: e.target.result,
+                    timestamp: new Date().toLocaleString(),
+                    id: Date.now()
+                };
+                activeSession.pictures.push(picture);
+                renderPictures();
+                showToast('Picture added!');
+            };
+            reader.readAsDataURL(file);
+
+            // Reset input
+            event.target.value = '';
+        }
+
+        function renderPictures() {
+            const gallery = document.getElementById('pictureGallery');
+            
+            if (!activeSession || activeSession.pictures.length === 0) {
+                gallery.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">🖼️</div>
+                        <p>Your photos will appear here</p>
+                    </div>
+                `;
+                return;
+            }
+
+            gallery.innerHTML = activeSession.pictures.map(pic => `
+                <div class="picture-item">
+                    <img src="${pic.data}" alt="Photo" class="picture-img">
+                    <div class="picture-caption">
+                        <small>${pic.timestamp}</small>
+                        <button class="delete-item-btn" onclick="deletePicture(${pic.id})" title="Delete" style="position: absolute; top: 10px; right: 10px;">×</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        window.deletePicture = function(id) {
+            if (!activeSession) return;
+            activeSession.pictures = activeSession.pictures.filter(p => p.id !== id);
+            renderPictures();
+            showToast('Picture deleted');
+        }
+
+        function clearAllPictures() {
+            if (!activeSession || activeSession.pictures.length === 0) return;
+            if (confirm('Are you sure you want to delete all pictures?')) {
+                activeSession.pictures = [];
+                renderPictures();
+                showToast('All pictures cleared');
+            }
+        }
+
+        // Session History Management
+        function saveSessionToHistory() {
+            if (!activeSession) return;
+            
+            // Don't save empty sessions
+            if (activeSession.voiceNotes.length === 0 && 
+                activeSession.mathProblems.length === 0 && 
+                activeSession.pictures.length === 0) {
+                return;
+            }
+
+            activeSession.endTime = new Date();
+            activeSession.isActive = false;
+            
+            const sessions = getSessionHistory();
+            sessions.unshift(activeSession); // Add to beginning
+            localStorage.setItem('voiceNoteUnifiedSessions', JSON.stringify(sessions));
+            
+            showToast('Session saved to history');
+        }
+
+        function getSessionHistory() {
+            const stored = localStorage.getItem('voiceNoteUnifiedSessions');
+            return stored ? JSON.parse(stored) : [];
+        }
+
+        function loadSession(sessionId) {
+            const sessions = getSessionHistory();
+            const session = sessions.find(s => s.id === sessionId);
+            
+            if (session) {
+                // Load session as new active session
+                activeSession = {
+                    ...session,
+                    id: Date.now(), // New ID for continued session
+                    sessionName: session.sessionName + ' (continued)',
+                    startTime: new Date(),
+                    endTime: null,
+                    isActive: true,
+                    isRecording: false,
+                    isPaused: false
+                };
+                
+                // Render based on current mode
+                if (currentMode === 'voiceNote') {
+                    updateVoiceSessionName();
+                    renderVoiceNotes();
+                    renderHistory('voiceHistoryList');
+                } else if (currentMode === 'mathNote') {
+                    updateMathSessionName();
+                    renderMathProblems();
+                    renderHistory('mathHistoryList');
+                } else if (currentMode === 'pictureNote') {
+                    renderPictures();
+                    renderHistory('pictureHistoryList');
+                } else {
+                    renderHistory('homeHistoryList');
+                }
+                
+                showToast('Session loaded');
+            }
+        }
+
+        function deleteSessionFromHistory(sessionId) {
+            let sessions = getSessionHistory();
+            sessions = sessions.filter(s => s.id !== sessionId);
+            localStorage.setItem('voiceNoteUnifiedSessions', JSON.stringify(sessions));
+            
+            // Re-render history in all places
+            renderHistory('homeHistoryList');
+            if (currentMode === 'voiceNote') renderHistory('voiceHistoryList');
+            if (currentMode === 'mathNote') renderHistory('mathHistoryList');
+            if (currentMode === 'pictureNote') renderHistory('pictureHistoryList');
+            
+            showToast('Session deleted');
+        }
+
+        function clearAllHistory() {
+            if (confirm('Are you sure you want to delete all session history? This cannot be undone.')) {
+                localStorage.removeItem('voiceNoteUnifiedSessions');
+                
+                // Re-render history in all places
+                renderHistory('homeHistoryList');
+                if (currentMode === 'voiceNote') renderHistory('voiceHistoryList');
+                if (currentMode === 'mathNote') renderHistory('mathHistoryList');
+                if (currentMode === 'pictureNote') renderHistory('pictureHistoryList');
+                
+                showToast('All history cleared');
+            }
+        }
+
+        function renderHistory(elementId) {
+            const container = document.getElementById(elementId);
+            if (!container) return;
+            
+            const sessions = getSessionHistory();
+            
+            if (sessions.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-history">
+                        <div class="empty-state-icon">📋</div>
+                        <p>No past sessions yet. Your completed sessions will appear here.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = sessions.map(session => {
+                const startDate = new Date(session.startTime);
+                const voiceCount = session.voiceNotes.length;
+                const mathCount = session.mathProblems.length;
+                const picCount = session.pictures.length;
+                
+                // Generate mode icons
+                const modeIcons = session.modesUsed.map(mode => {
+                    if (mode === 'voiceNote') return '📝';
+                    if (mode === 'mathNote') return '🧮';
+                    if (mode === 'pictureNote') return '📷';
+                    return '';
+                }).join(' ');
+                
+                return `
+                    <div class="session-card">
+                        <div class="session-card-header">
+                            <div>
+                                <div class="session-card-title">${session.sessionName}</div>
+                                <div class="session-card-date">${startDate.toLocaleString()}</div>
+                            </div>
+                        </div>
+                        <div class="session-card-modes">${modeIcons}</div>
+                        <div class="session-card-stats">
+                            ${voiceCount > 0 ? `<span>📝 ${voiceCount} notes</span>` : ''}
+                            ${mathCount > 0 ? `<span>🧮 ${mathCount} problems</span>` : ''}
+                            ${picCount > 0 ? `<span>📷 ${picCount} photos</span>` : ''}
+                        </div>
+                        <div class="session-card-actions">
+                            <button class="session-action-btn" onclick="loadSession(${session.id})">📂 Load</button>
+                            <button class="session-action-btn delete" onclick="deleteSessionFromHistory(${session.id})">🗑️ Delete</button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // Make functions globally accessible
+        window.loadSession = loadSession;
+        window.deleteSessionFromHistory = deleteSessionFromHistory;
+        window.clearAllHistory = clearAllHistory;
+
+        // Session Control for Voice Note Mode
+        function startVoiceSession() {
+            if (!initSpeechRecognition()) return;
+
+            // Use existing session or create new one
+            if (!activeSession) {
+                activeSession = createNewSession();
+            }
+            
+            activeSession.isRecording = true;
+            activeSession.isPaused = false;
+            activeSession.currentMode = 'voiceNote';
+            
+            // Track mode usage
+            if (!activeSession.modesUsed.includes('voiceNote')) {
+                activeSession.modesUsed.push('voiceNote');
+            }
+
+            currentTranscript = '';
+            interimTranscript = '';
+            savedTranscript = ''; // Clear saved transcript for new recording
+            lastResultIndex = 0; // Reset result tracking for new recognition session
+            if (silenceTimer) clearTimeout(silenceTimer);
+
+            recognition.start();
+
+            document.getElementById('voiceStartBtn').disabled = true;
+            document.getElementById('voicePauseBtn').disabled = false;
+            document.getElementById('voiceEndBtn').disabled = false;
+            document.getElementById('voiceSessionName').disabled = true;
+
+            document.getElementById('voiceStatusDot').classList.add('recording');
+            document.getElementById('voiceStatusText').textContent = 'Recording...';
+
+            showToast('Recording started!');
+        }
+
+        function pauseVoiceSession() {
+            if (!activeSession) return;
+            
+            if (activeSession.isPaused) {
+                // Resume - restore the saved transcript
+                activeSession.isPaused = false;
+                
+                // Restore saved transcript before starting recognition
+                currentTranscript = savedTranscript;
+                interimTranscript = '';
+                lastResultIndex = 0; // Reset for new recognition session
+                
+                recognition.start();
+                document.getElementById('voicePauseBtn').textContent = '⏸ Pause';
+                document.getElementById('voiceStatusDot').classList.add('recording');
+                document.getElementById('voiceStatusDot').classList.remove('paused');
+                document.getElementById('voiceStatusText').textContent = 'Recording...';
+                
+                // Show the live transcription with saved content
+                if (currentTranscript.trim()) {
+                    showLiveTranscription(currentTranscript, false);
+                    showSaveNowButton();
+                }
+                
+                showToast('Resumed');
+            } else {
+                // Pause - save the current transcript and stop timeout
+                activeSession.isPaused = true;
+                
+                // CRITICAL: Clear the silence timer so it doesn't finalize during pause
+                if (silenceTimer) {
+                    clearTimeout(silenceTimer);
+                    silenceTimer = null;
+                }
+                
+                // Save what we have so far (from displayed text to be safe)
+                const displayedText = document.getElementById('voiceLiveText')?.textContent || 
+                                     document.getElementById('voiceLiveText')?.innerText || '';
+                savedTranscript = displayedText.replace(/✓ Corrected:\s*/g, '').trim() || 
+                                 (currentTranscript + interimTranscript).trim();
+                
+                recognition.stop();
+                
+                // Keep live transcription visible with saved content
+                if (savedTranscript.trim()) {
+                    const liveBox = document.getElementById('voiceLiveTranscription');
+                    const liveText = document.getElementById('voiceLiveText');
+                    if (liveBox && liveText) {
+                        liveBox.style.display = 'block';
+                        liveText.textContent = savedTranscript;
+                    }
+                    showSaveNowButton();
+                }
+                
+                document.getElementById('voicePauseBtn').textContent = '▶ Resume';
+                document.getElementById('voiceStatusDot').classList.remove('recording');
+                document.getElementById('voiceStatusDot').classList.add('paused');
+                document.getElementById('voiceStatusText').textContent = 'Paused (will continue)';
+                showToast('Paused');
+            }
+        }
+
+        function stopVoiceRecording() {
+            // Stop the current recording and finalize the note
+            if (silenceTimer) clearTimeout(silenceTimer);
+            
+            const displayedText = document.getElementById('voiceLiveText').textContent || document.getElementById('voiceLiveText').innerText;
+            const cleanText = displayedText.replace(/✓ Corrected:\s*/g, '').trim();
+            
+            if (cleanText || currentTranscript.trim()) {
+                const finalText = cleanText || currentTranscript.trim();
+                processFinalTranscript(finalText);
+                currentTranscript = '';
+                interimTranscript = '';
+                savedTranscript = ''; // Clear saved transcript
+                lastResultIndex = 0; // Reset result tracking
+                hideLiveTranscription();
+                hideSaveNowButton();
+                
+                // Re-enable Start Recording button for next note
+                activeSession.isRecording = false;
+                recognition.stop();
+                
+                document.getElementById('voiceStartBtn').disabled = false;
+                document.getElementById('voiceStatusDot').classList.remove('recording');
+                document.getElementById('voiceStatusText').textContent = 'Ready for next recording';
+                
+                showToast('Note saved!');
+            }
+        }
+
+        function endVoiceSession(silent = false) {
+            if (!activeSession) return;
+            
+            // Finalize any pending transcript
+            if (currentTranscript.trim()) {
+                processFinalTranscript(currentTranscript.trim());
+                currentTranscript = '';
+            }
+            
+            activeSession.isRecording = false;
+            activeSession.isPaused = false;
+            if (recognition) {
+                recognition.stop();
+            }
+
+            if (silenceTimer) clearTimeout(silenceTimer);
+
+            hideLiveTranscription();
+            hideSaveNowButton();
+
+            document.getElementById('voiceStartBtn').disabled = false;
+            document.getElementById('voicePauseBtn').disabled = true;
+            document.getElementById('voiceEndBtn').disabled = true;
+            document.getElementById('voicePauseBtn').textContent = '⏸ Pause';
+            document.getElementById('voiceSessionName').disabled = true;
+
+            document.getElementById('voiceStatusDot').classList.remove('recording', 'paused');
+            document.getElementById('voiceStatusText').textContent = 'Session ended';
+
+            // Show delivery section
+            document.getElementById('voiceDeliverySection').style.display = 'block';
+
+            // Save to history
+            saveSessionToHistory();
+
+            // Re-render history
+            renderHistory('voiceHistoryList');
+
+            // Clear active session so a new one will be created on next start
+            activeSession = null;
+
+            if (!silent) {
+                showToast('Session ended!');
+            }
+        }
+
+        // Session Control for Math Note Mode
+        function startMathSession() {
+            if (!initSpeechRecognition()) return;
+
+            // Use existing session or create new one
+            if (!activeSession) {
+                activeSession = createNewSession();
+            }
+            
+            activeSession.isRecording = true;
+            activeSession.isPaused = false;
+            activeSession.currentMode = 'mathNote';
+            
+            // Track mode usage
+            if (!activeSession.modesUsed.includes('mathNote')) {
+                activeSession.modesUsed.push('mathNote');
+            }
+
+            currentTranscript = '';
+            interimTranscript = '';
+            savedTranscript = ''; // Clear saved transcript for new recording
+            lastResultIndex = 0; // Reset result tracking for new recognition session
+            if (silenceTimer) clearTimeout(silenceTimer);
+
+            recognition.start();
+
+            document.getElementById('mathStartBtn').disabled = true;
+            document.getElementById('mathPauseBtn').disabled = false;
+            document.getElementById('mathEndBtn').disabled = false;
+            document.getElementById('mathSessionName').disabled = true;
+
+            document.getElementById('mathStatusDot').classList.add('recording');
+            document.getElementById('mathStatusText').textContent = 'Recording...';
+
+            showToast('Recording started!');
+        }
+
+        function pauseMathSession() {
+            if (!activeSession) return;
+            
+            if (activeSession.isPaused) {
+                // Resume - restore the saved transcript
+                activeSession.isPaused = false;
+                
+                // Restore saved transcript before starting recognition
+                currentTranscript = savedTranscript;
+                interimTranscript = '';
+                lastResultIndex = 0; // Reset for new recognition session
+                
+                recognition.start();
+                document.getElementById('mathPauseBtn').textContent = '⏸ Pause';
+                document.getElementById('mathStatusDot').classList.add('recording');
+                document.getElementById('mathStatusDot').classList.remove('paused');
+                document.getElementById('mathStatusText').textContent = 'Recording...';
+                
+                // Show the live transcription with saved content
+                if (currentTranscript.trim()) {
+                    showLiveTranscription(currentTranscript, false);
+                    showSaveNowButton();
+                }
+                
+                showToast('Resumed');
+            } else {
+                // Pause - save the current transcript and stop timeout
+                activeSession.isPaused = true;
+                
+                // CRITICAL: Clear the silence timer so it doesn't finalize during pause
+                if (silenceTimer) {
+                    clearTimeout(silenceTimer);
+                    silenceTimer = null;
+                }
+                
+                // Save what we have so far (from displayed text to be safe)
+                const displayedText = document.getElementById('mathLiveText')?.textContent || 
+                                     document.getElementById('mathLiveText')?.innerText || '';
+                savedTranscript = displayedText.replace(/✓ Corrected:\s*/g, '').trim() || 
+                                 (currentTranscript + interimTranscript).trim();
+                
+                recognition.stop();
+                
+                // Keep live transcription visible with saved content
+                if (savedTranscript.trim()) {
+                    const liveBox = document.getElementById('mathLiveTranscription');
+                    const liveText = document.getElementById('mathLiveText');
+                    if (liveBox && liveText) {
+                        liveBox.style.display = 'block';
+                        liveText.textContent = savedTranscript;
+                    }
+                    showSaveNowButton();
+                }
+                
+                document.getElementById('mathPauseBtn').textContent = '▶ Resume';
+                document.getElementById('mathStatusDot').classList.remove('recording');
+                document.getElementById('mathStatusDot').classList.add('paused');
+                document.getElementById('mathStatusText').textContent = 'Paused (will continue)';
+                showToast('Paused');
+            }
+        }
+
+        function stopMathRecording() {
+            // Stop the current recording and finalize the math problem
+            if (silenceTimer) clearTimeout(silenceTimer);
+            
+            const displayedText = document.getElementById('mathLiveText').textContent || document.getElementById('mathLiveText').innerText;
+            const cleanText = displayedText.replace(/✓ Corrected:\s*/g, '').trim();
+            
+            if (cleanText || currentTranscript.trim()) {
+                const finalText = cleanText || currentTranscript.trim();
+                processFinalTranscript(finalText);
+                currentTranscript = '';
+                interimTranscript = '';
+                savedTranscript = ''; // Clear saved transcript
+                lastResultIndex = 0; // Reset result tracking
+                hideLiveTranscription();
+                hideSaveNowButton();
+                
+                // Re-enable Start Recording button for next problem
+                activeSession.isRecording = false;
+                recognition.stop();
+                
+                document.getElementById('mathStartBtn').disabled = false;
+                document.getElementById('mathStatusDot').classList.remove('recording');
+                document.getElementById('mathStatusText').textContent = 'Ready for next recording';
+                
+                showToast('Math problem saved!');
+            }
+        }
+
+        function endMathSession(silent = false) {
+            if (!activeSession) return;
+            
+            // Finalize any pending transcript
+            if (currentTranscript.trim()) {
+                processFinalTranscript(currentTranscript.trim());
+                currentTranscript = '';
+            }
+            
+            activeSession.isRecording = false;
+            activeSession.isPaused = false;
+            if (recognition) {
+                recognition.stop();
+            }
+
+            if (silenceTimer) clearTimeout(silenceTimer);
+
+            hideLiveTranscription();
+            hideSaveNowButton();
+
+            document.getElementById('mathStartBtn').disabled = false;
+            document.getElementById('mathPauseBtn').disabled = true;
+            document.getElementById('mathEndBtn').disabled = true;
+            document.getElementById('mathPauseBtn').textContent = '⏸ Pause';
+            document.getElementById('mathSessionName').disabled = true;
+
+            document.getElementById('mathStatusDot').classList.remove('recording', 'paused');
+            document.getElementById('mathStatusText').textContent = 'Session ended';
+
+            // Show delivery section
+            document.getElementById('mathDeliverySection').style.display = 'block';
+
+            // Save to history
+            saveSessionToHistory();
+
+            // Re-render history
+            renderHistory('mathHistoryList');
+
+            // Clear active session so a new one will be created on next start
+            activeSession = null;
+
+            if (!silent) {
+                showToast('Session ended!');
+            }
+        }
+
+        // Voice Note Export Functions
+        function generateVoiceOutput() {
+            if (!activeSession) return '';
+            
+            const sessionName = activeSession.sessionName || 'Voice Notes Session';
+            const timestamp = activeSession.startTime ? activeSession.startTime.toLocaleString() : new Date().toLocaleString();
+            
+            let output = `${sessionName}\n`;
+            output += `Session Date: ${timestamp}\n`;
+            output += `${'='.repeat(60)}\n\n`;
+
+            output += `NOTES\n`;
+            output += `${'-'.repeat(60)}\n`;
+            if (activeSession.voiceNotes.length > 0) {
+                activeSession.voiceNotes.forEach(note => {
+                    output += `[${note.timestamp}] ${note.text}\n\n`;
+                });
+            } else {
+                output += 'No notes recorded.\n\n';
+            }
+
+            // Add pictures section
+            if (activeSession.pictures.length > 0) {
+                output += `\nPICTURES\n`;
+                output += `${'-'.repeat(60)}\n`;
+                output += `${activeSession.pictures.length} photo(s) captured\n`;
+                activeSession.pictures.forEach((pic, index) => {
+                    output += `Photo ${index + 1}: ${pic.timestamp}\n`;
+                });
+            }
+
+            return output;
+        }
+
+        function emailVoiceNotes() {
+            const content = generateVoiceOutput();
+            const subject = encodeURIComponent(activeSession?.sessionName || 'Voice Notes Session');
+            const body = encodeURIComponent(content);
+            
+            window.location.href = `mailto:?subject=${subject}&body=${body}`;
+        }
+
+        function downloadVoiceText() {
+            const content = generateVoiceOutput();
+            const filename = getFilename(activeSession?.sessionName || 'voice-notes', 'txt');
+            
+            const blob = new Blob([content], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(url);
+            
+            showToast('Text file downloaded!');
+        }
+
+        function downloadVoicePDF() {
+            if (!activeSession) return;
+            
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            
+            const sessionName = activeSession.sessionName || 'Voice Notes Session';
+            const timestamp = activeSession.startTime ? activeSession.startTime.toLocaleString() : new Date().toLocaleString();
+            
+            doc.setFontSize(20);
+            doc.text(sessionName, 20, 20);
+            
+            doc.setFontSize(10);
+            doc.text(`Session Date: ${timestamp}`, 20, 30);
+            
+            let yPos = 45;
+            
+            // Add Notes section
+            doc.setFontSize(16);
+            doc.text('NOTES', 20, yPos);
+            yPos += 10;
+            
+            doc.setFontSize(10);
+            if (activeSession.voiceNotes.length > 0) {
+                activeSession.voiceNotes.forEach(note => {
+                    const lines = doc.splitTextToSize(`[${note.timestamp}] ${note.text}`, 170);
+                    lines.forEach(line => {
+                        if (yPos > 280) {
+                            doc.addPage();
+                            yPos = 20;
+                        }
+                        doc.text(line, 20, yPos);
+                        yPos += 7;
+                    });
+                    yPos += 3;
+                });
+            } else {
+                doc.text('No notes recorded.', 20, yPos);
+                yPos += 10;
+            }
+
+            // Add Pictures section
+            if (activeSession.pictures.length > 0) {
+                yPos += 10;
+                if (yPos > 250) {
+                    doc.addPage();
+                    yPos = 20;
+                }
+                
+                doc.setFontSize(16);
+                doc.text('PICTURES', 20, yPos);
+                yPos += 10;
+                
+                doc.setFontSize(10);
+                activeSession.pictures.forEach((pic, index) => {
+                    if (yPos > 220) {
+                        doc.addPage();
+                        yPos = 20;
+                    }
+                    
+                    // Add image
+                    try {
+                        doc.addImage(pic.data, 'JPEG', 20, yPos, 170, 120);
+                        yPos += 125;
+                        
+                        // Add timestamp below image
+                        doc.text(`Photo ${index + 1}: ${pic.timestamp}`, 20, yPos);
+                        yPos += 15;
+                    } catch (error) {
+                        console.error('Error adding image to PDF:', error);
+                        doc.text(`Photo ${index + 1}: ${pic.timestamp} (Could not embed image)`, 20, yPos);
+                        yPos += 10;
+                    }
+                });
+            }
+            
+            const filename = getFilename(activeSession.sessionName || 'voice-notes', 'pdf');
+            doc.save(filename);
+            
+            showToast('PDF downloaded!');
+        }
+
+        function copyVoiceToClipboard() {
+            const content = generateVoiceOutput();
+            navigator.clipboard.writeText(content).then(() => {
+                showToast('Copied to clipboard!');
+            }).catch(err => {
+                showToast('Failed to copy', true);
+            });
+        }
+
+        // Math Note Export Functions
+        function generateMathOutput() {
+            if (!activeSession) return '';
+            
+            const sessionName = activeSession.sessionName || 'Math Session';
+            const timestamp = activeSession.startTime ? activeSession.startTime.toLocaleString() : new Date().toLocaleString();
+            
+            let output = `${sessionName}\n`;
+            output += `Session Date: ${timestamp}\n`;
+            output += `${'='.repeat(60)}\n\n`;
+
+            output += `MATH PROBLEMS & SOLUTIONS\n`;
+            output += `${'-'.repeat(60)}\n`;
+            if (activeSession.mathProblems.length > 0) {
+                activeSession.mathProblems.forEach(problem => {
+                    output += `[${problem.timestamp}] Problem: ${problem.question}\n`;
+                    output += `Solution: ${problem.solution}\n\n`;
+                });
+            } else {
+                output += 'No math problems recorded.\n\n';
+            }
+
+            // Add pictures section
+            if (activeSession.pictures.length > 0) {
+                output += `\nPICTURES\n`;
+                output += `${'-'.repeat(60)}\n`;
+                output += `${activeSession.pictures.length} photo(s) captured\n`;
+                activeSession.pictures.forEach((pic, index) => {
+                    output += `Photo ${index + 1}: ${pic.timestamp}\n`;
+                });
+            }
+
+            return output;
+        }
+
+        function emailMathNotes() {
+            const content = generateMathOutput();
+            const subject = encodeURIComponent(activeSession?.sessionName || 'Math Session');
+            const body = encodeURIComponent(content);
+            
+            window.location.href = `mailto:?subject=${subject}&body=${body}`;
+        }
+
+        function downloadMathText() {
+            const content = generateMathOutput();
+            const filename = getFilename(activeSession?.sessionName || 'voice-math', 'txt');
+            
+            const blob = new Blob([content], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(url);
+            
+            showToast('Text file downloaded!');
+        }
+
+        function downloadMathPDF() {
+            if (!activeSession) return;
+            
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            
+            const sessionName = activeSession.sessionName || 'Math Session';
+            const timestamp = activeSession.startTime ? activeSession.startTime.toLocaleString() : new Date().toLocaleString();
+            
+            doc.setFontSize(20);
+            doc.text(sessionName, 20, 20);
+            
+            doc.setFontSize(10);
+            doc.text(`Session Date: ${timestamp}`, 20, 30);
+            
+            let yPos = 45;
+            
+            // Add Math section
+            doc.setFontSize(16);
+            doc.text('MATH PROBLEMS & SOLUTIONS', 20, yPos);
+            yPos += 10;
+            
+            doc.setFontSize(10);
+            if (activeSession.mathProblems.length > 0) {
+                activeSession.mathProblems.forEach(problem => {
+                    if (yPos > 260) {
+                        doc.addPage();
+                        yPos = 20;
+                    }
+                    
+                    doc.text(`[${problem.timestamp}] Problem:`, 20, yPos);
+                    yPos += 7;
+                    
+                    const qLines = doc.splitTextToSize(problem.question, 170);
+                    qLines.forEach(line => {
+                        doc.text(line, 20, yPos);
+                        yPos += 7;
+                    });
+                    
+                    doc.text('Solution:', 20, yPos);
+                    yPos += 7;
+                    
+                    const sLines = doc.splitTextToSize(problem.solution, 170);
+                    sLines.forEach(line => {
+                        if (yPos > 280) {
+                            doc.addPage();
+                            yPos = 20;
+                        }
+                        doc.text(line, 20, yPos);
+                        yPos += 7;
+                    });
+                    
+                    yPos += 5;
+                });
+            } else {
+                doc.text('No math problems recorded.', 20, yPos);
+                yPos += 10;
+            }
+
+            // Add Pictures section
+            if (activeSession.pictures.length > 0) {
+                yPos += 10;
+                if (yPos > 250) {
+                    doc.addPage();
+                    yPos = 20;
+                }
+                
+                doc.setFontSize(16);
+                doc.text('PICTURES', 20, yPos);
+                yPos += 10;
+                
+                doc.setFontSize(10);
+                activeSession.pictures.forEach((pic, index) => {
+                    if (yPos > 220) {
+                        doc.addPage();
+                        yPos = 20;
+                    }
+                    
+                    // Add image
+                    try {
+                        doc.addImage(pic.data, 'JPEG', 20, yPos, 170, 120);
+                        yPos += 125;
+                        
+                        // Add timestamp below image
+                        doc.text(`Photo ${index + 1}: ${pic.timestamp}`, 20, yPos);
+                        yPos += 15;
+                    } catch (error) {
+                        console.error('Error adding image to PDF:', error);
+                        doc.text(`Photo ${index + 1}: ${pic.timestamp} (Could not embed image)`, 20, yPos);
+                        yPos += 10;
+                    }
+                });
+            }
+            
+            const filename = getFilename(activeSession.sessionName || 'voice-math', 'pdf');
+            doc.save(filename);
+            
+            showToast('PDF downloaded!');
+        }
+
+        function copyMathToClipboard() {
+            const content = generateMathOutput();
+            navigator.clipboard.writeText(content).then(() => {
+                showToast('Copied to clipboard!');
+            }).catch(err => {
+                showToast('Failed to copy', true);
+            });
+        }
+
+        // Generate filename
+        function getFilename(baseName, extension) {
+            const date = new Date().toISOString().slice(0, 10);
+            const time = new Date().toTimeString().slice(0, 5).replace(':', '-');
+            // Always include "voice" in filename
+            const name = baseName.toLowerCase().includes('voice') ? baseName : `voice-${baseName}`;
+            return `${name}_${date}_${time}.${extension}`;
+        }
+
+        // Toast notification
+        function showToast(message, isError = false) {
+            const toast = document.createElement('div');
+            toast.className = 'toast' + (isError ? ' error' : '');
+            toast.textContent = message;
+            document.body.appendChild(toast);
+            
+            setTimeout(() => {
+                toast.style.animation = 'slideInRight 0.4s ease reverse';
+                setTimeout(() => toast.remove(), 400);
+            }, 3000);
+        }
+
+        // Event Listeners
+        document.getElementById('voiceStartBtn').addEventListener('click', startVoiceSession);
+        document.getElementById('voicePauseBtn').addEventListener('click', pauseVoiceSession);
+        document.getElementById('voiceStopBtn').addEventListener('click', stopVoiceRecording);
+        document.getElementById('voiceEndBtn').addEventListener('click', () => endVoiceSession(false));
+
+        document.getElementById('mathStartBtn').addEventListener('click', startMathSession);
+        document.getElementById('mathPauseBtn').addEventListener('click', pauseMathSession);
+        document.getElementById('mathStopBtn').addEventListener('click', stopMathRecording);
+        document.getElementById('mathEndBtn').addEventListener('click', () => endMathSession(false));
+
+        // Initial render of history on home screen
+        renderHistory('homeHistoryList');
+    </script>
+</body>
+</html>
